@@ -76,13 +76,13 @@ micro_wake_word:
               condition:
                 lambda: |-
                   // a locked screen does not listen either: the session would show over the lock
-                  return screenlock::get().locked() ||
+                  return id(mic_mute).state || screenlock::get().locked() ||
                          id(player)->state == media_player::MEDIA_PLAYER_STATE_ANNOUNCING ||
                          (id(va)->is_running() && id(voice_phase) >= 2) ||
                          (!id(va)->is_running() && id(player)->state == media_player::MEDIA_PLAYER_STATE_PLAYING &&
                           !id(touch_listen)->is_running());
               then:
-                - logger.log: "Wake word while locked, speaking, thinking or playing music, ignored"
+                - logger.log: "Wake word while muted, locked, speaking, thinking or playing music, ignored"
               else:
                 - if:
                     condition: voice_assistant.is_running
@@ -91,6 +91,16 @@ micro_wake_word:
                       - voice_assistant.stop:
                     else:
                       - script.execute: voice_wake_screen
+                      # as on the voice satellite: a short tone, then it listens
+                      - if:
+                          condition:
+                            switch.is_on: wake_sound
+                          then:
+                            - media_player.speaker.play_on_device_media_file:
+                                id: player
+                                media_file: wake_word_triggered_sound
+                                announcement: true
+                            - delay: 300ms
                       - voice_assistant.start:
                           wake_word: !lambda return wake_word;
 
@@ -194,6 +204,28 @@ voice_assistant:
               text: ""
 
 script:
+  # The wake word cutoffs for the current "Wake word sensitivity" (cutoffs are uint8, 255 = 1.0); as base/core.yaml.
+  - id: apply_wake_word_sensitivity
+    mode: restart
+    then:
+      - lambda: |-
+          std::string opt = id(wake_word_sensitivity).current_option();
+          if (opt == "Custom") {
+            float t = id(wake_word_threshold).state;
+            if (std::isnan(t)) return;  // not published yet: on_boot runs this again
+            uint8_t c = (uint8_t) roundf(std::min(std::max(t, 0.0f), 1.0f) * 255.0f);
+            for (auto *m : id(mww).get_wake_words()) m->set_probability_cutoff(c);
+          } else {
+            int offset = 0;                                   // Slightly: model default
+            if (opt == "Moderately sensitive") offset = 40;   // about -0.16
+            else if (opt == "Very sensitive") offset = 75;    // about -0.29
+            for (auto *m : id(mww).get_wake_words())
+              m->set_probability_cutoff((uint8_t) std::max(64, (int) m->get_default_probability_cutoff() - offset));
+          }
+          for (auto *m : id(mww).get_wake_words()) {
+            ESP_LOGI("wake_word", "Sensitivity '%s': %s cutoff %u%s", opt.c_str(), m->get_wake_word().c_str(),
+                     m->get_probability_cutoff(), m->is_enabled() ? " (active)" : "");
+          }
   # Over loud music the microphone cannot hear a wake word. A tap on the free area of the clock page (not on a
   # button such as the volume of the media bar) while music plays silences it; a small microphone at the top
   # that takes no touches shows for 6 s once the panel listens. A wake word in that time starts the session as
@@ -446,6 +478,11 @@ interval:
           }, LV_EVENT_CLICKED, nullptr);
 
 globals:
+  # set once the threshold slider has been seeded from the active model, so later boots keep the user's value
+  - id: wake_word_threshold_seeded
+    type: bool
+    restore_value: yes
+    initial_value: "false"
   # millis() of the last wake word that counted
   - id: last_wake_ms
     type: uint32_t
@@ -458,3 +495,88 @@ globals:
   - id: voice_phase
     type: int
     initial_value: "0"
+
+# The settings of the voice satellite (base/core.yaml), so every firmware listens alike: the wake word
+# sensitivity (presets or a custom threshold), the wake sound and the microphone mute.
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        # first boot only: the threshold slider starts at the active model's own cutoff
+        - if:
+            condition:
+              lambda: return !id(wake_word_threshold_seeded);
+            then:
+              - number.set:
+                  id: wake_word_threshold
+                  value: !lambda |-
+                    uint8_t cutoff = id(iobroker).get_default_probability_cutoff();
+                    for (auto *m : id(mww).get_wake_words()) {
+                      if (m->is_enabled()) {
+                        cutoff = m->get_default_probability_cutoff();
+                        break;
+                      }
+                    }
+                    return clamp(roundf(cutoff / 2.55f) / 100.0f, 0.5f, 0.99f);
+              - lambda: id(wake_word_threshold_seeded) = true;
+        - script.execute: apply_wake_word_sensitivity
+
+media_player:
+  - id: !extend player
+    files:
+      - id: wake_word_triggered_sound
+        file: https://github.com/esphome/home-assistant-voice-pe/raw/dev/sounds/wake_word_triggered.flac
+
+select:
+  # Presets relative to each model's own cutoff; "Custom" uses the threshold slider (as base/core.yaml).
+  - platform: template
+    id: wake_word_sensitivity
+    name: "Wake word sensitivity"
+    optimistic: true
+    initial_option: Slightly sensitive
+    restore_value: true
+    entity_category: config
+    options:
+      - Slightly sensitive
+      - Moderately sensitive
+      - Very sensitive
+      - Custom
+    on_value:
+      - script.execute: apply_wake_word_sensitivity
+
+number:
+  # the detection threshold when "Wake word sensitivity" is "Custom"; lower reacts more readily
+  - platform: template
+    id: wake_word_threshold
+    name: "Wake word threshold"
+    icon: mdi:tune-vertical
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_value: 0.5
+    max_value: 0.99
+    step: 0.01
+    initial_value: 0.9
+    mode: slider
+    on_value:
+      - script.execute: apply_wake_word_sensitivity
+
+switch:
+  - platform: template
+    id: wake_sound
+    name: Wake sound
+    icon: "mdi:bullhorn"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  # a real mute: the microphone hands silence to the wake word and the assistant
+  - platform: template
+    id: mic_mute
+    name: "Microphone Mute"
+    icon: mdi:microphone-off
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - microphone.mute: panel_mic
+    on_turn_off:
+      - microphone.unmute: panel_mic

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [2.6.5] - 2026-12-03
+
+### Added
+- **Tile panels with a microphone: the voice settings of the voice satellite.** "Wake word sensitivity"
+  (Slightly / Moderately / Very sensitive / Custom) with the "Wake word threshold" slider for Custom, "Wake sound"
+  (a short tone after the wake word, then it listens) and "Microphone Mute". The tile panel 1.54 also gets
+  "Mic gain (ES7210)" (0-36 dB, 24 by default).
+
 ## [2.6.4] - 2026-11-26
 
 ### Changed

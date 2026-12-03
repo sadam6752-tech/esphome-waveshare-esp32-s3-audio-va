@@ -31,6 +31,8 @@ esphome:
     # after the tiles and the lock are set up (-150): their grid and the widgets of the 320 px panel to 240 px
     - priority: -160
       then:
+        # the saved microphone gain (a template number only publishes it at setup)
+        - lambda: id(adc_mic).set_mic_gain(id(mic_gain_db).state);
         - lambda: |-
             tiles::get().set_screen_width(240);
             screenlock::get().set_screen_width(240);
@@ -236,3 +238,21 @@ interval:
           if (!held) { held = true; id(power_hold).turn_on(); }
           if (!id(amp_enable).state && id(player)->state != media_player::MEDIA_PLAYER_STATE_IDLE)
             id(amp_enable).turn_on();
+
+# the gain of the ES7210 as on the voice satellite (base/core.yaml); the retry above keeps the value
+number:
+  - platform: template
+    id: mic_gain_db
+    name: "Mic gain (ES7210)"
+    icon: mdi:microphone-settings
+    entity_category: config
+    unit_of_measurement: dB
+    min_value: 0
+    max_value: 36
+    step: 3
+    restore_value: true
+    initial_value: 24
+    mode: slider
+    optimistic: true
+    set_action:
+      - lambda: id(adc_mic).set_mic_gain(x);
