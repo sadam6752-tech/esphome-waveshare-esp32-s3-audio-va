@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [2.6.6] - 2026-12-28
+
+### Added
+- **Tile panels with a microphone: the wake words Alexa, Okay Nabu, Hey Jarvis and Hey Mycroft** next to
+  "ioBroker", "Hey Bro" and "Alisa", the same choice as on the voice satellite.
+
+### Fixed
+- **Tile panel 1.54: a restart on the battery no longer switches it off.** The power line of the board is now held
+  through the restart; before, an update installed on the battery left the panel off and was then rolled back.
+
 ## [2.6.5] - 2026-12-03
 
 ### Added

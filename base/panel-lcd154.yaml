@@ -235,7 +235,15 @@ interval:
     then:
       - lambda: |-
           static bool held = false;
-          if (!held) { held = true; id(power_hold).turn_on(); }
+          if (!held) {
+            held = true;
+            id(power_hold).turn_on();
+            // Latched in the RTC domain, so it stays high through a restart. Without it a restart (an update too)
+            // on the battery switched the board off, and the update was rolled back at the next power-on.
+            esp_err_t err = gpio_hold_en(GPIO_NUM_2);
+            if (err != ESP_OK) ESP_LOGW("panel", "Power hold not latched: %s", esp_err_to_name(err));
+            else ESP_LOGI("panel", "Power hold latched");
+          }
           if (!id(amp_enable).state && id(player)->state != media_player::MEDIA_PLAYER_STATE_IDLE)
             id(amp_enable).turn_on();
 

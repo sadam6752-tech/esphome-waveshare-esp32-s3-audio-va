@@ -182,7 +182,8 @@ over USB with [ESPHome Web](https://web.esphome.io) (Connect, then "Configure Wi
 panel also opens the access point "Tile Panel Setup".
 
 **Microphone (optional, 2.5.0+):** an INMP441 I2S MEMS microphone on the right header makes the panel a small voice
-satellite for ioBroker.assistant: the wake words "ioBroker", "Hey Bro" and "Alisa", the request, the spoken answer
+satellite for ioBroker.assistant: the wake words "ioBroker", "Hey Bro" and "Alisa"
+(from 2.6.6 also Alexa, Okay Nabu, Hey Jarvis and Hey Mycroft), the request, the spoken answer
 on the MAX98357A, and on the screen listening / thinking / the answer with Ja/Nein buttons for a question. Wiring
 (its own I2S bus, the amplifier keeps its pins; 3.3 V only):
 

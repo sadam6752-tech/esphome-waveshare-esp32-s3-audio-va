@@ -54,6 +54,15 @@ micro_wake_word:
       id: hey_bro
     - model: wakewords/alisa.json
       id: alisa
+    # The same choice as the voice satellite (base/core.yaml). ioBroker stays first: the first one is on by default.
+    - model: https://github.com/esphome/micro-wake-word-models/raw/main/models/v2/alexa.json
+      id: alexa
+    - model: https://github.com/esphome/micro-wake-word-models/raw/main/models/v2/okay_nabu.json
+      id: okay_nabu
+    - model: https://github.com/esphome/micro-wake-word-models/raw/main/models/v2/hey_jarvis.json
+      id: hey_jarvis
+    - model: https://github.com/esphome/micro-wake-word-models/raw/main/models/v2/hey_mycroft.json
+      id: hey_mycroft
   vad:
     model: https://github.com/esphome/micro-wake-word-models/raw/main/models/v2/vad.json
   on_wake_word_detected:
