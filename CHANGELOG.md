@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [2.6.7] - 2026-12-30
+
+### Added
+- **Tile panel 1.54: power off.** A button on the system page (asks first) and the button "Power off" over the network.
+  On USB power the panel goes off when the cable is pulled within 10 minutes. It comes on again only with the power
+  button of the board or by plugging in USB, not over the network.
+
 ## [2.6.6] - 2026-12-28
 
 ### Added

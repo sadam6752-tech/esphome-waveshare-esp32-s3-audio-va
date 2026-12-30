@@ -210,7 +210,9 @@ touch) has the audio of the voice satellite on board (ES8311, speaker, ES7210 wi
 part [`base/panel-lcd154.yaml`](base/panel-lcd154.yaml)) gives the clock, the tiles, the screen lock and the voice
 of the panel with a microphone, no soldering. The grid of the tiles is the same 2 x 4 (cells 111 x 52 px: four
 square tiles fill a page), a thermostat of size `f` fills the whole page; the screen turns with the board to all
-four sides. Add it in ioBroker.assistant and ioBroker.satellite-display like the other panels.
+four sides. Add it in ioBroker.assistant and ioBroker.satellite-display like the other panels. *Power off* on the
+system page (or the button "Power off" over the network) switches it off on the battery; on again with the power button
+of the board or by plugging in USB.
 
 ## Reminders (with pi-agent)
 

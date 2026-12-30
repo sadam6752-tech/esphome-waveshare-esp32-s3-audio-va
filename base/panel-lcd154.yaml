@@ -40,9 +40,16 @@ esphome:
             lv_obj_add_flag(id(lbl_media_title), LV_OBJ_FLAG_HIDDEN);
             lv_obj_set_style_text_font(id(lbl_date), id(font_small)->get_lv_font(), 0);
             lv_obj_set_width(id(ota_bar), 200);
-            // system page and its question
-            lv_obj_set_width(id(lbl_system), 212);
+            // system page and its question: two buttons at the bottom (restart, power off), so the text above is smaller
+            lv_obj_set_y(id(lbl_system_title), 6);
+            lv_obj_set_y(id(btn_update), 2);
+            lv_obj_set_pos(id(lbl_system), 8, 36);
+            lv_obj_set_width(id(lbl_system), 228);
+            lv_obj_set_style_text_font(id(lbl_system), id(font_tile_label)->get_lv_font(), 0);
             lv_obj_set_width(id(btn_restart), 110);
+            lv_obj_set_x(id(btn_restart), -6);
+            // the button "power off" below was added after the question of the restart: it must not cover it
+            lv_obj_move_foreground(id(restart_dialog));
             lv_obj_set_width(id(btn_update), 110);
             lv_obj_set_width(id(btn_restart_yes), 98);
             lv_obj_set_width(id(btn_restart_no), 98);
@@ -103,6 +110,84 @@ output:
 # upright in its case; turned by the IMU (interval below)
 lvgl:
   rotation: 0
+  pages:
+    # Power off on the system page, with its own question (scripts power_* below)
+    - id: !extend page_system
+      on_swipe_left:
+        - lvgl.widget.hide: power_dialog
+      widgets:
+        - button:
+            id: btn_power
+            align: BOTTOM_LEFT
+            x: 6
+            y: -8
+            width: 110
+            height: 34
+            pad_all: 2
+            bg_color: 0x7F1D1D
+            on_click:
+              - script.execute: power_question
+            widgets:
+              - label:
+                  id: lbl_power_button
+                  align: CENTER
+                  text_font: font_small
+                  text_color: 0xFFFFFF
+                  text: "Ausschalten"
+        - obj:
+            id: power_dialog
+            hidden: true
+            align: CENTER
+            width: 100%
+            height: 100%
+            bg_color: 0x101828
+            bg_opa: COVER
+            border_width: 0
+            radius: 0
+            pad_all: 14
+            scrollable: false
+            widgets:
+              - label:
+                  id: lbl_power_question
+                  align: TOP_MID
+                  y: 4
+                  width: 100%
+                  long_mode: WRAP
+                  text_align: CENTER
+                  text_font: font_text
+                  text_color: 0xFFFFFF
+                  text: ""
+              - button:
+                  id: btn_power_yes
+                  align: BOTTOM_LEFT
+                  width: 98
+                  height: 48
+                  bg_color: 0xB91C1C
+                  on_click:
+                    - script.execute: power_off
+                  widgets:
+                    - label:
+                        id: lbl_power_yes
+                        align: CENTER
+                        text_font: font_text
+                        text_color: 0xFFFFFF
+                        text: "Ja"
+              - button:
+                  id: btn_power_no
+                  align: BOTTOM_RIGHT
+                  width: 98
+                  height: 48
+                  bg_color: 0x334155
+                  on_click:
+                    - script.execute: power_cancel
+                    - lvgl.widget.hide: power_dialog
+                  widgets:
+                    - label:
+                        id: lbl_power_no
+                        align: CENTER
+                        text_font: font_text
+                        text_color: 0xFFFFFF
+                        text: "Nein"
 
 # Audio as on the voice satellite: the microphone bus (ES7210) masters the shared clock, the speaker bus
 # (ES8311) follows it.
@@ -237,15 +322,102 @@ interval:
           static bool held = false;
           if (!held) {
             held = true;
-            id(power_hold).turn_on();
-            // Latched in the RTC domain, so it stays high through a restart. Without it a restart (an update too)
-            // on the battery switched the board off, and the update was rolled back at the next power-on.
-            esp_err_t err = gpio_hold_en(GPIO_NUM_2);
-            if (err != ESP_OK) ESP_LOGW("panel", "Power hold not latched: %s", esp_err_to_name(err));
-            else ESP_LOGI("panel", "Power hold latched");
+            id(power_latch).execute();
           }
+          // the label of the power off button in the language of the display; its question closes with the page
+          static int shown_lang = -1;
+          int lang = id(display_language).active_index().value_or(0) % 3;
+          if (lang != shown_lang) {
+            shown_lang = lang;
+            static const char *const t_power[] = {"Ausschalten", "Power off", "Выключить"};
+            lv_label_set_text(id(lbl_power_button), t_power[lang]);
+          }
+          if (!id(page_system)->is_showing() && !lv_obj_has_flag(id(power_dialog), LV_OBJ_FLAG_HIDDEN))
+            lv_obj_add_flag(id(power_dialog), LV_OBJ_FLAG_HIDDEN);
           if (!id(amp_enable).state && id(player)->state != media_player::MEDIA_PLAYER_STATE_IDLE)
             id(amp_enable).turn_on();
+
+# Power off: from the battery the board switches off when the power hold goes low. On USB it stays on; then it goes off
+# when the cable is pulled within 10 minutes, after that the power is held again (a cable pulled days later must not
+# switch the panel off). On again only with the power button of the board or by plugging in USB, not over the network.
+button:
+  - platform: template
+    id: power_off_button
+    name: "Power off"
+    icon: mdi:power
+    entity_category: config
+    on_press:
+      - script.execute: power_off
+
+script:
+  - id: power_latch
+    then:
+      - lambda: |-
+          id(power_hold).turn_on();
+          // Latched in the RTC domain, so it stays high through a restart. Without it a restart (an update too)
+          // on the battery switched the board off, and the update was rolled back at the next power-on.
+          esp_err_t err = gpio_hold_en(GPIO_NUM_2);
+          if (err != ESP_OK) ESP_LOGW("panel", "Power hold not latched: %s", esp_err_to_name(err));
+          else ESP_LOGI("panel", "Power hold latched");
+  - id: power_question
+    then:
+      - lambda: |-
+          size_t lang = id(display_language).active_index().value_or(0) % 3;
+          static const char *const t_question[] = {
+              "Panel ausschalten? Wieder an geht es nur mit der Ein-Taste oder über USB.",
+              "Switch the panel off? It comes on again only with its power button or USB.",
+              "Выключить панель? Включить её можно только кнопкой питания или через USB."};
+          static const char *const t_yes[] = {"Ja", "Yes", "Да"};
+          static const char *const t_no[] = {"Nein", "No", "Нет"};
+          lv_label_set_text(id(lbl_power_question), t_question[lang]);
+          lv_label_set_text(id(lbl_power_yes), t_yes[lang]);
+          lv_label_set_text(id(lbl_power_no), t_no[lang]);
+          lv_obj_set_width(id(btn_power_no), 98);
+          lv_obj_clear_flag(id(btn_power_yes), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_clear_flag(id(btn_power_no), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_clear_flag(id(power_dialog), LV_OBJ_FLAG_HIDDEN);
+  - id: power_off
+    # pressed again while it waits for the cable: from the start
+    mode: restart
+    then:
+      - lambda: |-
+          size_t lang = id(display_language).active_index().value_or(0) % 3;
+          static const char *const t_off[] = {"Wird ausgeschaltet ...", "Switching off ...", "Выключаю ..."};
+          lv_label_set_text(id(lbl_power_question), t_off[lang]);
+          lv_obj_add_flag(id(btn_power_yes), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_add_flag(id(btn_power_no), LV_OBJ_FLAG_HIDDEN);
+          ESP_LOGI("panel", "Power off");
+          // settings that are not written to the flash yet
+          global_preferences->sync();
+      - delay: 1s
+      - lambda: |-
+          gpio_hold_dis(GPIO_NUM_2);
+          id(power_hold).turn_off();
+      - delay: 2s
+      # still here: powered over USB
+      - lambda: |-
+          ESP_LOGI("panel", "Powered over USB: off when the cable is pulled within 10 minutes");
+          size_t lang = id(display_language).active_index().value_or(0) % 3;
+          static const char *const t_usb[] = {
+              "Das Panel hängt am Strom. Kabel in den nächsten 10 Minuten abziehen, dann geht es aus.",
+              "The panel is on USB power. Pull the cable within 10 minutes and it goes off.",
+              "Подключено питание. Отсоедините кабель в течение 10 минут, и панель выключится."};
+          static const char *const t_cancel[] = {"Abbrechen", "Cancel", "Отмена"};
+          lv_label_set_text(id(lbl_power_question), t_usb[lang]);
+          lv_label_set_text(id(lbl_power_no), t_cancel[lang]);
+          lv_obj_set_width(id(btn_power_no), 140);
+          lv_obj_clear_flag(id(btn_power_no), LV_OBJ_FLAG_HIDDEN);
+      - delay: 10min
+      - script.execute: power_latch
+      - lvgl.widget.hide: power_dialog
+  - id: power_cancel
+    then:
+      - if:
+          condition:
+            script.is_running: power_off
+          then:
+            - script.stop: power_off
+            - script.execute: power_latch
 
 # the gain of the ES7210 as on the voice satellite (base/core.yaml); the retry above keeps the value
 number:
